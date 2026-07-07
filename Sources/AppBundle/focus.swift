@@ -116,6 +116,47 @@ extension Workspace {
 @MainActor private var _prevFocus: FrozenFocus? = nil
 @MainActor var prevFocus: LiveFocus? { _prevFocus?.live.takeIf { $0 != focus } }
 
+// Snapshot used to fix the close-time focus race (issue #1097).
+// Captured at the start of every refresh/session, BEFORE updateFocusCache() can adopt
+// macOS's racing post-close focus choice and pollute the MRU / _prevFocus. When the focused
+// window is destroyed during the same refresh, garbageCollect() uses this to restore focus to
+// the window that was focused immediately before it, instead of wherever macOS jumped.
+@MainActor var _focusedWindowIdBeforeRefresh: UInt32? = nil
+@MainActor var _prevFocusWindowIdBeforeRefresh: UInt32? = nil
+
+@MainActor func captureFocusSnapshotForDestructionRecovery() {
+    _focusedWindowIdBeforeRefresh = focus.windowOrNil?.windowId
+    _prevFocusWindowIdBeforeRefresh = prevFocus?.windowOrNil?.windowId
+}
+
+// EXPERIMENTAL (issue #1097, app-quit variant): when quitting the focused app leaves its
+// workspace empty, macOS auto-promotes a replacement app to focus. We hold onto the empty
+// workspace and, for a short window, stop following macOS to that replacement's workspace.
+// The deadline bounds how long we override macOS so a stale guard can't strand focus.
+@MainActor private var _stayOnEmptyWorkspaceName: String? = nil
+@MainActor private var _stayOnEmptyWorkspaceDeadline: Date = .distantPast
+
+@MainActor func setStayOnEmptyWorkspaceGuard(_ workspace: Workspace) {
+    _stayOnEmptyWorkspaceName = workspace.name
+    _stayOnEmptyWorkspaceDeadline = .now.addingTimeInterval(1.0) // seconds to override macOS's replacement focus
+}
+
+@MainActor func clearStayOnEmptyWorkspaceGuard() {
+    _stayOnEmptyWorkspaceName = nil
+}
+
+// Returns true if we should NOT follow macOS to `nativeFocused` right now: i.e. we're holding an
+// empty workspace after an app quit and macOS is trying to move us to a different workspace.
+@MainActor func shouldSuppressFocusAdoption(of nativeFocused: Window?) -> Bool {
+    guard let stayName = _stayOnEmptyWorkspaceName else { return false }
+    if _stayOnEmptyWorkspaceDeadline.distance(to: .now) > 0 { // deadline passed
+        clearStayOnEmptyWorkspaceGuard()
+        return false
+    }
+    // Only override when macOS wants to pull us to a *different* workspace than the one we're holding.
+    return nativeFocused?.nodeWorkspace?.name != stayName
+}
+
 @MainActor private var onFocusChangedRecursionGuard = false
 // Should be called in refreshSession
 @MainActor func checkOnFocusChangedCallbacks_nonCancellable() async {

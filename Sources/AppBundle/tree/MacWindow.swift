@@ -84,12 +84,39 @@ final class MacWindow: Window {
         let parent = unbindFromParent().parent
         let deadWindowWorkspace = parent.nodeWorkspace
         let focus = focus
-        if let deadWindowWorkspace, deadWindowWorkspace == focus.workspace ||
-            deadWindowWorkspace == prevFocusedWorkspace && prevFocusedWorkspaceDate.distance(to: .now) < 1
+        // The middle condition (windowId == _focusedWindowIdBeforeRefresh) makes us re-assert focus
+        // on the dead window's workspace whenever the destroyed window WAS the focused window — even
+        // if macOS has already raced focus to another workspace. For a now-empty workspace this keeps
+        // us on it (toLiveFocus() returns the empty workspace) instead of following macOS away. #1097
+        if let deadWindowWorkspace,
+            deadWindowWorkspace == focus.workspace ||
+            windowId == _focusedWindowIdBeforeRefresh ||
+            (deadWindowWorkspace == prevFocusedWorkspace && prevFocusedWorkspaceDate.distance(to: .now) < 1)
         {
             switch parent.cases {
                 case .tilingContainer, .floatingWindowsContainer, .macosHiddenAppsWindowsContainer, .macosFullscreenWindowsContainer:
-                    let deadWindowFocus = deadWindowWorkspace.toLiveFocus()
+                    // If the window being destroyed was the focused window, restore focus to the
+                    // window that was focused immediately before it (captured at the start of the
+                    // refresh, before macOS's close-time focus race could pollute the MRU). This keeps
+                    // focus on the window you opened the closed one from — floating or tiled — instead
+                    // of letting macOS scatter it elsewhere. See issue #1097.
+                    let deadWindowFocus: LiveFocus
+                    if windowId == _focusedWindowIdBeforeRefresh,
+                       let prevId = _prevFocusWindowIdBeforeRefresh, prevId != windowId,
+                       let prevWindow = Window.get(byId: prevId),
+                       prevWindow.nodeWorkspace == deadWindowWorkspace,
+                       let prevLiveFocus = prevWindow.toLiveFocusOrNil()
+                    {
+                        deadWindowFocus = prevLiveFocus
+                    } else {
+                        deadWindowFocus = deadWindowWorkspace.toLiveFocus()
+                    }
+                    // If destroying the focused window emptied its workspace (e.g. you quit the app),
+                    // hold this empty workspace and stop following macOS to the replacement app it
+                    // auto-focuses. EXPERIMENTAL — see issue #1097 (app-quit variant).
+                    if deadWindowFocus.windowOrNil == nil {
+                        setStayOnEmptyWorkspaceGuard(deadWindowWorkspace)
+                    }
                     _ = setFocus(to: deadWindowFocus)
                     // Guard against "Apple Reminders popup" bug: https://github.com/nikitabobko/AeroSpace/issues/201
                     if focus.windowOrNil?.app.pid != app.pid {
@@ -261,7 +288,11 @@ func onWindowDetected(_ env: CmdEnv, _ io: CmdIo, _ window: Window) async -> Int
     ))
     var lastExitCode = Int32ExitCode.succ
     for callback in config.onWindowDetected where await callback.matches(window) {
-        lastExitCode = await callback.run.run(env.withWindowId(window.windowId), io)
+        // Mark that a `layout floating` here comes from an on-window-detected rule (floating by
+        // default) so LayoutCommand keeps the app's own frame instead of centering/resizing it.
+        lastExitCode = await $_isRunningOnWindowDetectedCallback.withValue(true) {
+            await callback.run.run(env.withWindowId(window.windowId), io)
+        }
         if !callback.checkFurtherCallbacks {
             return lastExitCode
         }

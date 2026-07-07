@@ -58,6 +58,12 @@ private func smartLayoutAtStartup() {
 
 var isStartup: Bool { refreshSessionEvent?.isStartup == true }
 
+// True while an on-window-detected callback is running its commands. Used so that `layout floating`
+// invoked by an on-window-detected rule (i.e. a window that floats *by default*) keeps the app's own
+// frame, while a manual `layout floating` on a tiled window centers + resizes it.
+@TaskLocal
+var _isRunningOnWindowDetectedCallback: Bool = false
+
 struct ServerArgs: Sendable {
     var configLocation: String? = nil
     var isReadOnly: Bool = false
