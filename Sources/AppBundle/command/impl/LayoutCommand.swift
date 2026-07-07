@@ -76,7 +76,30 @@ struct LayoutCommand: Command {
                 guard let window = target.windowOrNil else { return .fail(io.err(noWindowIsFocused)) }
                 let workspace = target.workspace
                 window.bindAsFloatingWindow(to: workspace)
-                if let size = window.lastFloatingSize { window.setAxFrame(nil, size) }
+                if _isRunningOnWindowDetectedCallback {
+                    // Window floats *by default* (via an on-window-detected rule). Keep the app's own
+                    // frame — don't center/resize. This matches stock behavior.
+                    if let size = window.lastFloatingSize { window.setAxFrame(nil, size) }
+                } else {
+                    // User is untiling an existing (tiled) window. Center it on its monitor with a
+                    // sensible size instead of keeping its (often weird) tiled frame. Oversized windows
+                    // shrink to a comfortable fraction of the screen; smaller ones keep their size.
+                    let visible = workspace.workspaceMonitor.visibleRect
+                    let current = (try? await window.getAxSize(.nonCancellable)) ?? window.lastFloatingSize
+                        ?? CGSize(width: visible.width * 0.6, height: visible.height * 0.65)
+                    let maxW = visible.width * 0.85   // tweak: max floating width  as fraction of screen
+                    let maxH = visible.height * 0.85  // tweak: max floating height as fraction of screen
+                    let oversized = current.width > maxW || current.height > maxH
+                    let size = oversized
+                        ? CGSize(width: visible.width * 0.6, height: visible.height * 0.65) // tweak: default size
+                        : current
+                    let topLeft = CGPoint(
+                        x: visible.topLeftX + (visible.width - size.width) / 2,
+                        y: visible.topLeftY + (visible.height - size.height) / 2,
+                    )
+                    window.lastFloatingSize = size
+                    window.setAxFrame(topLeft, size)
+                }
                 return .succ
         }
     }
