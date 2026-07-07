@@ -9,10 +9,10 @@ the patches onto a new upstream release.
 - **`upstream` remote** → `nikitabobko/AeroSpace` (the original).
 - **`origin` remote** → `andriivelhov/AeroSpace` (this fork).
 - **`custom` branch** → our patches as clean commits, based directly on an upstream **version tag**
-  (currently `v0.21.1-Beta`). It is intentionally a *short stack of commits on top of a tag*, not
+  (currently `v0.21.2-Beta`). It is intentionally a *short stack of commits on top of a tag*, not
   a merge of `main`, so it rebases cleanly onto future tags.
 
-Our commits (see `git log v0.21.1-Beta..custom`):
+Our commits (see `git log v0.21.2-Beta..custom`):
 1. **Focus: restore-to-opener on close, keep emptied workspace (#1097)** — the focus-race fixes.
 2. **Layout: center windows when manually floated** — floating-window centering.
 
