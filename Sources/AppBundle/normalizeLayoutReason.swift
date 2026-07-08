@@ -37,6 +37,16 @@ private func _normalizeLayoutReason(workspace: Workspace, windows: [Window]) asy
                     case isMacosMinimized:
                         window.layoutReason = .macos(prevParentKind: parent.kind)
                         window.bind(to: macosMinimizedWindowsContainer, adaptiveWeight: 1, index: INDEX_BIND_LAST)
+                        // Custom fork: if we just minimized the FOCUSED window and macOS reacted by
+                        // moving focus to a DIFFERENT workspace (one with an open window), keep focus
+                        // on the workspace we were on instead of following. Mirrors our close/#1097
+                        // behavior for minimize. `workspace` is where the window lived before minimizing.
+                        if window.windowId == _focusedWindowIdBeforeRefresh, focus.workspace != workspace {
+                            let stay = workspace.toLiveFocus()
+                            setStayOnEmptyWorkspaceGuard(workspace) // suppress following macOS off this workspace briefly
+                            _ = setFocus(to: stay)
+                            stay.windowOrNil?.nativeFocus()
+                        }
                     case isMacosWindowOfHiddenApp:
                         window.layoutReason = .macos(prevParentKind: parent.kind)
                         window.bind(to: workspace.macOsNativeHiddenAppsWindowsContainer, adaptiveWeight: WEIGHT_DOESNT_MATTER, index: INDEX_BIND_LAST)
