@@ -24,6 +24,8 @@ Each commit compiles on its own.
   close-time focus race, upstream issue #1097.
 - Closing the last window on a workspace keeps you on that (now-empty) workspace.
 - Quitting the focused app keeps you on the emptied workspace (experimental ~1s guard).
+- Minimizing the focused window keeps you on the current workspace instead of jumping to another
+  workspace that has an open window.
 - Manually floating a tiled window centers it with a sensible size; windows that float *by default*
   (on-window-detected rules) keep their own frame.
 
